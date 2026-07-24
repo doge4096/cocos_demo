@@ -1,14 +1,16 @@
 // 道具控制器
 // 处理道具下落、存活时间、视觉效果、碰撞检测
 
-import { _decorator, Component, Graphics, Color } from 'cc';
+import { _decorator, Component, Graphics, Color, Sprite, SpriteFrame, ImageAsset, Texture2D, resources } from 'cc';
 import { GAME_CONFIG } from './Config';
+import { GameManager } from './GameManager';
 const { ccclass } = _decorator;
 
 // 道具类型
 export enum PowerUpType {
-  BLUE = 'blue',    // 蓝色道具：提升射速
-  RED = 'red',      // 红色道具：增大子弹
+  BLUE = 'blue',    // 蓝色道具：增加子弹排数
+  RED = 'red',      // 红色道具：增大子弹 + 增加威力（仅 Boss 掉落）
+  HEART = 'heart',  // 爱心道具：回复 1 点血量
 }
 
 @ccclass('PowerUpController')
@@ -38,6 +40,8 @@ export class PowerUpController extends Component {
 
   update(deltaTime: number) {
     if (!this._initialized) return;
+    // 暂停时跳过游戏逻辑
+    if (GameManager.instance?.isPaused) return;
 
     // 缓慢下落
     const pos = this.node.position;
@@ -60,16 +64,37 @@ export class PowerUpController extends Component {
     }
   }
 
-  // 绘制道具图形
+  // 绘制道具图形 —— Sprite 优先，Graphics 兜底
   private _drawPowerUp(): void {
+    // 先用 Graphics 绘制（立即可见）
     const graphics = this.node.addComponent(Graphics);
     const s = GAME_CONFIG.POWERUP_SIZE.width / 2;
-
     if (this.powerUpType === PowerUpType.BLUE) {
       this._drawBluePowerUp(graphics, s);
-    } else {
+    } else if (this.powerUpType === PowerUpType.RED) {
       this._drawRedPowerUp(graphics, s);
+    } else {
+      this._drawHeartPowerUp(graphics, s);
     }
+
+    // 尝试加载 Sprite
+    const texName = this.powerUpType === PowerUpType.BLUE ? 'textures/powerup_blue'
+      : this.powerUpType === PowerUpType.RED ? 'textures/powerup_red'
+      : 'textures/powerup_heart';
+    resources.load(texName, ImageAsset, (err, imageAsset) => {
+      if (err || !imageAsset) return;
+      const texture = new Texture2D();
+      texture.image = imageAsset;
+      const sf = new SpriteFrame();
+      sf.texture = texture;
+      const oldGfx = this.node.getComponent(Graphics);
+      if (oldGfx) oldGfx.destroy();
+      this.scheduleOnce(() => {
+        let sprite = this.node.getComponent(Sprite);
+        if (!sprite) sprite = this.node.addComponent(Sprite);
+        sprite.spriteFrame = sf;
+      });
+    });
   }
 
   // 绘制蓝色道具（菱形 + 闪电符号）
@@ -122,6 +147,34 @@ export class PowerUpController extends Component {
     graphics.moveTo(-s * 0.3, -s * 0.3);
     graphics.lineTo(-s * 0.3, s * 0.3);
     graphics.stroke();
+  }
+
+  // 绘制爱心道具（两个圆 + 底部三角）
+  private _drawHeartPowerUp(graphics: Graphics, s: number): void {
+    const cr = parseInt(GAME_CONFIG.HEART_POWERUP_COLOR.slice(1, 3), 16);
+    const cg = parseInt(GAME_CONFIG.HEART_POWERUP_COLOR.slice(3, 5), 16);
+    const cb = parseInt(GAME_CONFIG.HEART_POWERUP_COLOR.slice(5, 7), 16);
+
+    // 左半圆
+    graphics.fillColor = new Color(cr, cg, cb, 255);
+    graphics.circle(-s * 0.35, s * 0.15, s * 0.45);
+    graphics.fill();
+
+    // 右半圆
+    graphics.circle(s * 0.35, s * 0.15, s * 0.45);
+    graphics.fill();
+
+    // 底部三角（形成心形尖角）
+    graphics.moveTo(-s * 0.75, s * 0.05);
+    graphics.lineTo(0, -s * 0.75);
+    graphics.lineTo(s * 0.75, s * 0.05);
+    graphics.close();
+    graphics.fill();
+
+    // 高亮（左上小白点）
+    graphics.fillColor = new Color(255, 255, 255, 140);
+    graphics.circle(-s * 0.2, s * 0.4, s * 0.15);
+    graphics.fill();
   }
 
   // 获取道具包围盒（用于碰撞检测）
