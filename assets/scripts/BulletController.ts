@@ -89,8 +89,8 @@ export class BulletController extends Component {
     if (GameManager.instance?.isPaused) return;
 
     const pos = this.node.position;
-    const halfW = GAME_CONFIG.DESIGN_WIDTH / 2;
-    const halfH = GAME_CONFIG.DESIGN_HEIGHT / 2;
+    const halfW = GameManager.instance?.screenHalfW ?? GAME_CONFIG.DESIGN_WIDTH / 2;
+    const halfH = GameManager.instance?.screenHalfH ?? GAME_CONFIG.DESIGN_HEIGHT / 2;
     const margin = 10; // 反弹边距，避免卡在边界
 
     switch (this.mode) {

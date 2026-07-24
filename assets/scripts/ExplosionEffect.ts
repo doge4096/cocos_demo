@@ -36,7 +36,7 @@ export class ExplosionEffect extends Component {
   // 初始化粒子
   private _init(): void {
     // 爆炸音效
-    AudioManager.instance?.playSFX('explosion', 0.5);
+    AudioManager.instance?.playSFX('explosion', GAME_CONFIG.SFX_EXPLOSION_VOLUME);
 
     const count = randomInt(
       GAME_CONFIG.EXPLOSION_PARTICLE_COUNT_MIN,

@@ -42,6 +42,11 @@ export class PlayerController extends Component {
   private _leftPressed: boolean = false;
   private _rightPressed: boolean = false;
 
+  // 鼠标/触摸跟随
+  private _mouseActive: boolean = false;
+  private _mouseX: number = 0;
+  private _mouseY: number = 0;
+
   // 屏幕边界（由 MainScene 设置）
   screenHalfWidth: number = GAME_CONFIG.DESIGN_WIDTH / 2;
   screenHalfHeight: number = GAME_CONFIG.DESIGN_HEIGHT / 2;
@@ -53,12 +58,26 @@ export class PlayerController extends Component {
     // 注册键盘事件
     input.on(Input.EventType.KEY_DOWN, this._onKeyDown, this);
     input.on(Input.EventType.KEY_UP, this._onKeyUp, this);
+
+    // 注册鼠标/触摸跟随
+    input.on(Input.EventType.MOUSE_DOWN, this._onMouseDown, this);
+    input.on(Input.EventType.MOUSE_MOVE, this._onMouseMove, this);
+    input.on(Input.EventType.MOUSE_UP, this._onMouseUp, this);
+    input.on(Input.EventType.TOUCH_START, this._onTouchStart, this);
+    input.on(Input.EventType.TOUCH_MOVE, this._onTouchMove, this);
+    input.on(Input.EventType.TOUCH_END, this._onTouchEnd, this);
   }
 
   onDestroy() {
     // 清理事件监听
     input.off(Input.EventType.KEY_DOWN, this._onKeyDown, this);
     input.off(Input.EventType.KEY_UP, this._onKeyUp, this);
+    input.off(Input.EventType.MOUSE_DOWN, this._onMouseDown, this);
+    input.off(Input.EventType.MOUSE_MOVE, this._onMouseMove, this);
+    input.off(Input.EventType.MOUSE_UP, this._onMouseUp, this);
+    input.off(Input.EventType.TOUCH_START, this._onTouchStart, this);
+    input.off(Input.EventType.TOUCH_MOVE, this._onTouchMove, this);
+    input.off(Input.EventType.TOUCH_END, this._onTouchEnd, this);
   }
 
   update(deltaTime: number) {
@@ -82,6 +101,8 @@ export class PlayerController extends Component {
     if (this._invincible) return false; // 无敌中不受伤
 
     this.hp--;
+    // 受伤音效
+    AudioManager.instance?.playSFX('player_hurt', GAME_CONFIG.SFX_PLAYER_HURT_VOLUME);
     if (this.hp <= 0) {
       this.hp = 0;
       return true; // 死亡
@@ -100,30 +121,31 @@ export class PlayerController extends Component {
     return true;
   }
 
-  // 增加血量上限（击败 Boss 时调用）
+  // 增加血量上限（击败 Boss 时调用，不回满）
   increaseMaxHp(): void {
     this.maxHp++;
-    this.hp = this.maxHp; // 上限提升时回满血
   }
 
-  // 无敌闪烁逻辑（只切换 Graphics 可见性，不影响 update/输入）
+  // 无敌闪烁（切换 Sprite 或 Graphics 可见性，不影响 update/输入）
   private _updateInvincibility(deltaTime: number): void {
     if (!this._invincible) return;
 
     this._invincibleTimer -= deltaTime;
+    const sprite = this.node.getComponent(Sprite);
     const graphics = this.node.getComponent(Graphics);
 
     if (this._invincibleTimer <= 0) {
       this._invincible = false;
-      if (graphics) graphics.enabled = true; // 确保可见
+      // 恢复可见
+      if (sprite) sprite.enabled = true;
+      if (graphics) graphics.enabled = true;
       return;
     }
 
-    // 每 0.08 秒切换 Graphics 可见性，产生闪烁效果
-    const flashInterval = 0.08;
-    if (graphics) {
-      graphics.enabled = Math.floor(this._invincibleTimer / flashInterval) % 2 === 0;
-    }
+    // 每 0.08 秒切换可见性
+    const visible = Math.floor(this._invincibleTimer / 0.08) % 2 === 0;
+    if (sprite) sprite.enabled = visible;
+    if (graphics) graphics.enabled = visible;
   }
 
   // ==================== 道具方法 ====================
@@ -228,34 +250,59 @@ export class PlayerController extends Component {
     graphics.fill();
   }
 
-  // 处理移动输入
+  // 处理移动输入（键盘 + 鼠标/触摸跟随）
   private _handleMovement(deltaTime: number): void {
-    let dx = 0;
-    let dy = 0;
-
-    if (this._leftPressed) dx -= 1;
-    if (this._rightPressed) dx += 1;
-    if (this._upPressed) dy += 1;
-    if (this._downPressed) dy -= 1;
-
-    // 对角线移动归一化
-    if (dx !== 0 && dy !== 0) {
-      const norm = Math.SQRT2;
-      dx /= norm;
-      dy /= norm;
-    }
-
     const pos = this.node.position;
     const halfW = GAME_CONFIG.PLAYER_SIZE.width / 2;
     const halfH = GAME_CONFIG.PLAYER_SIZE.height / 2;
+    let targetX = pos.x;
+    let targetY = pos.y;
 
-    // 更新位置并限制在屏幕内
-    const newX = pos.x + dx * this.moveSpeed * deltaTime;
-    const newY = pos.y + dy * this.moveSpeed * deltaTime;
+    // 鼠标/触摸跟随优先
+    if (this._mouseActive) {
+      targetX = this._mouseX;
+      targetY = this._mouseY;
+    }
 
-    pos.x = clamp(newX, -this.screenHalfWidth + halfW, this.screenHalfWidth - halfW);
-    pos.y = clamp(newY, -this.screenHalfHeight + halfH, this.screenHalfHeight - halfH);
-    this.node.setPosition(pos);
+    // 键盘输入叠加
+    let kdx = 0, kdy = 0;
+    if (this._leftPressed) kdx -= 1;
+    if (this._rightPressed) kdx += 1;
+    if (this._upPressed) kdy += 1;
+    if (this._downPressed) kdy -= 1;
+
+    if (kdx !== 0 || kdy !== 0) {
+      // 归一化
+      if (kdx !== 0 && kdy !== 0) { kdx /= Math.SQRT2; kdy /= Math.SQRT2; }
+      // 键盘时覆盖鼠标位置
+      if (this._mouseActive) {
+        // 键盘偏移叠加到当前鼠标位置
+        targetX = pos.x + kdx * this.moveSpeed * deltaTime;
+        targetY = pos.y + kdy * this.moveSpeed * deltaTime;
+      } else {
+        targetX = pos.x + kdx * this.moveSpeed * deltaTime;
+        targetY = pos.y + kdy * this.moveSpeed * deltaTime;
+      }
+      this._mouseActive = false; // 键盘操作时退出鼠标跟随
+    }
+
+    // 平滑向目标位置移动（鼠标模式），键盘模式直接设置
+    if (this._mouseActive && kdx === 0 && kdy === 0) {
+      const lerpSpeed = 8;
+      const newX = lerpF(pos.x, targetX, Math.min(1, lerpSpeed * deltaTime));
+      const newY = lerpF(pos.y, targetY, Math.min(1, lerpSpeed * deltaTime));
+      this.node.setPosition(
+        clamp(newX, -this.screenHalfWidth + halfW, this.screenHalfWidth - halfW),
+        clamp(newY, -this.screenHalfHeight + halfH, this.screenHalfHeight - halfH),
+        0
+      );
+    } else {
+      this.node.setPosition(
+        clamp(targetX, -this.screenHalfWidth + halfW, this.screenHalfWidth - halfW),
+        clamp(targetY, -this.screenHalfHeight + halfH, this.screenHalfHeight - halfH),
+        0
+      );
+    }
   }
 
   // 自动射击逻辑
@@ -272,7 +319,7 @@ export class PlayerController extends Component {
     if (!this.bulletContainer) return;
 
     // 射击音效
-    AudioManager.instance?.playSFX('shoot', 0.15);
+    AudioManager.instance?.playSFX('shoot', GAME_CONFIG.SFX_SHOOT_VOLUME);
 
     const size = this.currentBulletSize;
     const rows = this.currentBulletRows;
@@ -324,6 +371,44 @@ export class PlayerController extends Component {
     }
   }
 
+  // ==================== 鼠标/触摸跟随 ====================
+
+  private _onMouseDown(event: any): void {
+    this._mouseActive = true;
+    this._updateMousePos(event);
+  }
+  private _onMouseMove(event: any): void {
+    if (!this._mouseActive) return;
+    this._updateMousePos(event);
+  }
+  private _onMouseUp(): void {
+    this._mouseActive = false;
+  }
+  private _onTouchStart(event: any): void {
+    this._mouseActive = true;
+    const touch = event.touch;
+    if (touch) this._updateTouchPos(touch);
+  }
+  private _onTouchMove(event: any): void {
+    if (!this._mouseActive) return;
+    const touch = event.touch;
+    if (touch) this._updateTouchPos(touch);
+  }
+  private _onTouchEnd(): void {
+    this._mouseActive = false;
+  }
+
+  private _updateMousePos(event: any): void {
+    const loc = event.getUILocation();
+    this._mouseX = loc.x - this.screenHalfWidth;
+    this._mouseY = loc.y - this.screenHalfHeight;
+  }
+  private _updateTouchPos(touch: any): void {
+    const loc = touch.getUILocation();
+    this._mouseX = loc.x - this.screenHalfWidth;
+    this._mouseY = loc.y - this.screenHalfHeight;
+  }
+
   // 键盘抬起
   private _onKeyUp(event: any): void {
     switch (event.keyCode) {
@@ -358,7 +443,10 @@ export class PlayerController extends Component {
   }
 }
 
-// 辅助函数：将值限制在指定范围内
+// 辅助函数
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+function lerpF(a: number, b: number, t: number): number {
+  return a + (b - a) * Math.max(0, Math.min(1, t));
 }

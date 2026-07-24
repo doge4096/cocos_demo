@@ -112,18 +112,19 @@ export class EnemyController extends Component {
 
   private _updateNormal(deltaTime: number): void {
     const pos = this.node.position;
-    pos.y -= this.speed * deltaTime;
+    pos.y -= this.speed * (deltaTime>30?30:deltaTime*0.5); // 向下移动
     this.node.setPosition(pos);
 
     // 超出屏幕底部则销毁
+    const halfH = GameManager.instance?.screenHalfH ?? GAME_CONFIG.DESIGN_HEIGHT / 2;
     const size = GAME_CONFIG.PHASE1_ENEMY_SIZE;
-    if (pos.y < -GAME_CONFIG.DESIGN_HEIGHT / 2 - size.height) {
+    if (pos.y < -halfH - size.height) {
       this.node.destroy();
       return;
     }
 
     // 进入屏幕后开始射击
-    if (pos.y < GAME_CONFIG.DESIGN_HEIGHT / 2) {
+    if (pos.y < halfH) {
       this._fireTimer += deltaTime;
       if (this._fireTimer >= this.fireInterval) {
         this._fireTimer = 0;
@@ -138,8 +139,9 @@ export class EnemyController extends Component {
 
     const bulletNode = new Node('EnemyBullet');
     const bulletCtrl = bulletNode.addComponent(BulletController);
+    const spdScale = GameManager.instance?.speedScale ?? 1;
     bulletCtrl.init({
-      speed: GAME_CONFIG.ENEMY_BULLET_SPEED,
+      speed: GAME_CONFIG.ENEMY_BULLET_SPEED * spdScale,
       direction: -1,
       color: GAME_CONFIG.ENEMY_BULLET_COLOR,
       mode: BulletMode.STRAIGHT,
@@ -158,14 +160,15 @@ export class EnemyController extends Component {
     pos.y -= this.speed * deltaTime; // 缓慢向下
     this.node.setPosition(pos);
 
+    const halfH2 = GameManager.instance?.screenHalfH ?? GAME_CONFIG.DESIGN_HEIGHT / 2;
     const size = GAME_CONFIG.PHASE2_ENEMY_SIZE;
-    if (pos.y < -GAME_CONFIG.DESIGN_HEIGHT / 2 - size.height) {
+    if (pos.y < -halfH2 - size.height) {
       this.node.destroy();
       return;
     }
 
     // 进入屏幕后射击
-    if (pos.y < GAME_CONFIG.DESIGN_HEIGHT / 2) {
+    if (pos.y < halfH2) {
       this._fireTimer += deltaTime;
       if (this._fireTimer >= GAME_CONFIG.PHASE2_FIRE_INTERVAL) {
         this._fireTimer = 0;
@@ -199,8 +202,10 @@ export class EnemyController extends Component {
 
       const bulletNode = new Node('EnemyBullet');
       const bulletCtrl = bulletNode.addComponent(BulletController);
+      const spdScale2 = GameManager.instance?.speedScale ?? 1;
       bulletCtrl.init({
-        speed: GAME_CONFIG.PHASE2_BULLET_SPEED,
+        speed: GAME_CONFIG.PHASE2_BULLET_SPEED * spdScale2,
+        direction: -1, // 敌机子弹，向下
         color: GAME_CONFIG.ENEMY_BULLET_COLOR,
         mode: BulletMode.ANGLE,
         dx: dx,
@@ -225,15 +230,16 @@ export class EnemyController extends Component {
     this.node.setPosition(pos);
 
     // 屏幕边缘反转水平方向
-    const halfW = GAME_CONFIG.DESIGN_WIDTH / 2;
-    if (pos.x > halfW + 30) {
+    const halfW3 = GameManager.instance?.screenHalfW ?? GAME_CONFIG.DESIGN_WIDTH / 2;
+    const halfH3 = GameManager.instance?.screenHalfH ?? GAME_CONFIG.DESIGN_HEIGHT / 2;
+    if (pos.x > halfW3 + 30) {
       this._moveDirX = -1;
-    } else if (pos.x < -halfW - 30) {
+    } else if (pos.x < -halfW3 - 30) {
       this._moveDirX = 1;
     }
 
     // 超出屏幕底部销毁
-    if (pos.y < -GAME_CONFIG.DESIGN_HEIGHT / 2 - 50) {
+    if (pos.y < -halfH3 - 50) {
       this.node.destroy();
       return;
     }

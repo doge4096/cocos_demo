@@ -2,12 +2,16 @@
 // 游戏入口，负责初始化场景节点、UI、暂停面板和音量控制
 // 新增 Boss 容器、Boss 警告文字、爆炸特效容器
 
-import { _decorator, Component, Node, Label, UITransform, Color, Graphics, input, Input, KeyCode, tween } from 'cc';
+import { _decorator, Component, Node, Label, UITransform, Color, Graphics, input, Input, KeyCode, tween, view } from 'cc';
 import { GAME_CONFIG } from './Config';
 import { PlayerController } from './PlayerController';
 import { GameManager } from './GameManager';
 import { AudioManager } from './AudioManager';
+import { StarFieldController } from './StarFieldController';
 const { ccclass } = _decorator;
+
+// 最高分存储 key
+const HIGH_SCORE_KEY = 'plane_war_high_score';
 
 @ccclass('MainScene')
 export class MainScene extends Component {
@@ -18,6 +22,7 @@ export class MainScene extends Component {
   private _enemyBulletContainer: Node | null = null;
   private _powerUpContainer: Node | null = null;
   private _bossContainer: Node | null = null;
+  private _starField: StarFieldController | null = null;
   private _gameManager: GameManager | null = null;
   private _playerCtrl: PlayerController | null = null;
 
@@ -40,25 +45,41 @@ export class MainScene extends Component {
   private _pauseVolumeBar: Graphics | null = null;
   private _pauseVolumeBarNode: Node | null = null;
 
-  // 游戏结束标记
+  // 开始界面
+  private _startScreenNode: Node | null = null;
+  private _highScoreLabel: Label | null = null;
+
+  // 游戏状态标记
+  private _gameStarted: boolean = false;
   private _gameEnded: boolean = false;
 
+  // 屏幕尺寸（适配用）
+  private _screenW: number = 0;
+  private _screenH: number = 0;
+
   start() {
+    // 获取实际屏幕尺寸
+    const vs = view.getVisibleSize();
+    this._screenW = vs.width;
+    this._screenH = vs.height;
+
     this._createGameObjects();
+    this._createStartScreen();
     this._createUI();
     this._createPausePanel();
     this._registerEvents();
     this._setupKeyboard();
 
-    // 尝试播放背景音乐
-    AudioManager.instance?.playBGM();
+    // 游戏默认不启动，等待用户点击开始
+    if (this._gameManager) {
+      (this._gameManager as any)._gameStarted = false;
+    }
 
-    console.log('飞机大战启动！方向键/WASD 移动，ESC 暂停');
-    console.log('Boss 系统已就绪：每 30 秒出现一个 Boss，共 3 个');
+    console.log('飞机大战就绪！点击"开始游戏"启动');
   }
 
   update(_deltaTime: number) {
-    if (this._gameEnded) return;
+    if (!this._gameStarted || this._gameEnded) return;
 
     // 更新分数
     if (this._scoreLabel && this._gameManager) {
@@ -93,28 +114,36 @@ export class MainScene extends Component {
   private _createGameObjects(): void {
     const root = this.node;
 
+    // --- GameManager（必须最先创建，后续组件的 onLoad 依赖它） ---
+    const gmNode = new Node('GameManager');
+    this._gameManager = gmNode.addComponent(GameManager);
+    this._gameManager.screenW = this._screenW;
+    this._gameManager.screenH = this._screenH;
+    gmNode.setParent(root);
+
+    // --- 星空背景（最底层，现在可以读到 GameManager 的屏幕尺寸） ---
+    const starNode = new Node('StarField');
+    this._starField = starNode.addComponent(StarFieldController);
+    starNode.setParent(root);
+
     // --- 玩家 ---
     this._playerNode = new Node('Player');
     this._playerCtrl = this._playerNode.addComponent(PlayerController);
-    this._playerCtrl.screenHalfWidth = GAME_CONFIG.DESIGN_WIDTH / 2;
-    this._playerCtrl.screenHalfHeight = GAME_CONFIG.DESIGN_HEIGHT / 2;
+    this._playerCtrl.screenHalfWidth = this._screenW / 2;
+    this._playerCtrl.screenHalfHeight = this._screenH / 2;
+    this._playerCtrl.moveSpeed = GAME_CONFIG.PLAYER_SPEED * this._gameManager.speedScale;
     this._playerNode.setPosition(0, GAME_CONFIG.PLAYER_INITIAL_Y, 0);
     this._playerNode.setParent(root);
 
     // --- 容器节点 ---
     this._enemyContainer = new Node('EnemyContainer');
     this._enemyContainer.setParent(root);
-
     this._playerBulletContainer = new Node('PlayerBulletContainer');
     this._playerBulletContainer.setParent(root);
-
     this._enemyBulletContainer = new Node('EnemyBulletContainer');
     this._enemyBulletContainer.setParent(root);
-
     this._powerUpContainer = new Node('PowerUpContainer');
     this._powerUpContainer.setParent(root);
-
-    // Boss 容器（与普通敌机分离）
     this._bossContainer = new Node('BossContainer');
     this._bossContainer.setParent(root);
 
@@ -125,16 +154,13 @@ export class MainScene extends Component {
     audioNode.addComponent(AudioManager);
     audioNode.setParent(root);
 
-    // --- GameManager ---
-    const gmNode = new Node('GameManager');
-    this._gameManager = gmNode.addComponent(GameManager);
+    // --- 设置 GameManager 引用 ---
     this._gameManager.playerNode = this._playerNode;
     this._gameManager.enemyContainer = this._enemyContainer;
     this._gameManager.playerBulletContainer = this._playerBulletContainer;
     this._gameManager.enemyBulletContainer = this._enemyBulletContainer;
     this._gameManager.powerUpContainer = this._powerUpContainer;
     this._gameManager.bossContainer = this._bossContainer;
-    gmNode.setParent(root);
   }
 
   // ==================== HUD 创建 ====================
@@ -150,7 +176,7 @@ export class MainScene extends Component {
     this._scoreLabel.string = '分数：0';
     this._scoreLabel.fontSize = 24;
     this._scoreLabel.color = Color.WHITE;
-    scoreNode.setPosition(-GAME_CONFIG.DESIGN_WIDTH / 2 + 160, GAME_CONFIG.DESIGN_HEIGHT / 2 - 30, 0);
+    scoreNode.setPosition(-this._screenW / 2 + 160, this._screenH / 2 - 30, 0);
     scoreNode.setParent(root);
 
     // HP 爱心显示（分数下方）
@@ -158,7 +184,7 @@ export class MainScene extends Component {
     const hpt = this._hpNode.addComponent(UITransform);
     hpt.setContentSize(200, 30);
     this._hpGraphics = this._hpNode.addComponent(Graphics);
-    this._hpNode.setPosition(-GAME_CONFIG.DESIGN_WIDTH / 2 + 100, GAME_CONFIG.DESIGN_HEIGHT / 2 - 65, 0);
+    this._hpNode.setPosition(-this._screenW / 2 + 100, this._screenH / 2 - 65, 0);
     this._hpNode.setParent(root);
 
     // 游戏时间（顶部居中）
@@ -169,7 +195,7 @@ export class MainScene extends Component {
     this._timeLabel.string = '00:00';
     this._timeLabel.fontSize = 24;
     this._timeLabel.color = Color.WHITE;
-    timeNode.setPosition(0, GAME_CONFIG.DESIGN_HEIGHT / 2 - 30, 0);
+    timeNode.setPosition(0, this._screenH / 2 - 30, 0);
     timeNode.setParent(root);
 
     // 道具状态（右上角）
@@ -180,7 +206,7 @@ export class MainScene extends Component {
     this._powerUpStatusLabel.string = '子弹排数 0/3  |  子弹威力 0/2';
     this._powerUpStatusLabel.fontSize = 20;
     this._powerUpStatusLabel.color = new Color(200, 200, 200, 255);
-    statusNode.setPosition(GAME_CONFIG.DESIGN_WIDTH / 2 - 220, GAME_CONFIG.DESIGN_HEIGHT / 2 - 30, 0);
+    statusNode.setPosition(this._screenW / 2 - 220, this._screenH / 2 - 30, 0);
     statusNode.setParent(root);
 
     // Boss 警告文字（顶部居中，初始隐藏）
@@ -192,62 +218,187 @@ export class MainScene extends Component {
     this._bossWarningLabel.fontSize = 42;
     this._bossWarningLabel.color = new Color(255, 50, 50, 255);
     this._bossWarningLabel.lineHeight = 50;
-    this._bossWarningNode.setPosition(0, GAME_CONFIG.DESIGN_HEIGHT / 2 - 100, 0);
+    this._bossWarningNode.setPosition(0, this._screenH / 2 - 100, 0);
     this._bossWarningNode.setParent(root);
     this._bossWarningNode.active = false;
 
     // 游戏结束遮罩
     this._gameOverNode = new Node('GameOverPanel');
     const got = this._gameOverNode.addComponent(UITransform);
-    got.setContentSize(GAME_CONFIG.DESIGN_WIDTH, GAME_CONFIG.DESIGN_HEIGHT);
+    got.setContentSize(this._screenW, this._screenH);
     this._gameOverNode.setParent(root);
 
     const bg = this._gameOverNode.addComponent(Graphics);
     bg.fillColor = new Color(0, 0, 0, 180);
-    bg.rect(-GAME_CONFIG.DESIGN_WIDTH / 2, -GAME_CONFIG.DESIGN_HEIGHT / 2,
-      GAME_CONFIG.DESIGN_WIDTH, GAME_CONFIG.DESIGN_HEIGHT);
+    bg.rect(-this._screenW / 2, -this._screenH / 2,
+      this._screenW, this._screenH);
     bg.fill();
 
     const goText = new Node('GameOverText');
     const gott = goText.addComponent(UITransform);
-    gott.setContentSize(400, 80);
+    gott.setContentSize(500, 200);
     this._gameOverLabel = goText.addComponent(Label);
     this._gameOverLabel.string = '游戏结束';
     this._gameOverLabel.fontSize = 48;
     this._gameOverLabel.color = new Color(255, 80, 80, 255);
     this._gameOverLabel.lineHeight = 56;
-    goText.setPosition(0, 40, 0);
+    goText.setPosition(0, 50, 0);
     goText.setParent(this._gameOverNode);
 
     const restartText = new Node('RestartText');
     const rt = restartText.addComponent(UITransform);
-    rt.setContentSize(400, 40);
+    rt.setContentSize(400, 30);
     const restartLabel = restartText.addComponent(Label);
     restartLabel.string = '按空格键重新开始';
-    restartLabel.fontSize = 22;
-    restartLabel.color = new Color(200, 200, 200, 255);
-    restartText.setPosition(0, -30, 0);
+    restartLabel.fontSize = 20;
+    restartLabel.color = new Color(180, 180, 180, 255);
+    restartText.setPosition(0, -100, 0);
     restartText.setParent(this._gameOverNode);
 
     this._gameOverNode.active = false;
+  }
+
+  // ==================== 开始界面 ====================
+
+  private _createStartScreen(): void {
+    const root = this.node;
+    const HW = this._screenW / 2;
+    const HH = this._screenH / 2;
+
+    this._startScreenNode = new Node('StartScreen');
+    const sst = this._startScreenNode.addComponent(UITransform);
+    sst.setContentSize(this._screenW, this._screenH);
+    this._startScreenNode.setParent(root);
+
+    // 深色背景
+    const bg = this._startScreenNode.addComponent(Graphics);
+    bg.fillColor = new Color(0, 0, 0, 220);
+    bg.rect(-HW, -HH, this._screenW, this._screenH);
+    bg.fill();
+
+    // 星空装饰（开始界面背景）
+    const titleStar = new Node('TitleStarField');
+    const tsf = titleStar.addComponent(StarFieldController);
+    titleStar.setParent(this._startScreenNode);
+
+    // 游戏标题
+    const titleNode = new Node('Title');
+    const tt = titleNode.addComponent(UITransform);
+    tt.setContentSize(500, 80);
+    const titleLabel = titleNode.addComponent(Label);
+    titleLabel.string = '✈ 飞机大战 ✈';
+    titleLabel.fontSize = 52;
+    titleLabel.color = new Color(255, 220, 50, 255);
+    titleLabel.lineHeight = 60;
+    titleNode.setPosition(0, HH * 0.25, 0);
+    titleNode.setParent(this._startScreenNode);
+
+    // 最高分
+    const hsNode = new Node('HighScore');
+    const hst = hsNode.addComponent(UITransform);
+    hst.setContentSize(400, 50);
+    this._highScoreLabel = hsNode.addComponent(Label);
+    const hs = this._loadHighScore();
+    this._highScoreLabel.string = `最高分：${hs}`;
+    this._highScoreLabel.fontSize = 28;
+    this._highScoreLabel.color = new Color(200, 200, 200, 255);
+    hsNode.setPosition(0, -HH * 0.05, 0);
+    hsNode.setParent(this._startScreenNode);
+
+    // 开始按钮背景
+    const btnNode = new Node('StartBtn');
+    const bnt = btnNode.addComponent(UITransform);
+    bnt.setContentSize(240, 60);
+    const btnBg = btnNode.addComponent(Graphics);
+    btnBg.fillColor = new Color(50, 150, 255, 220);
+    btnBg.roundRect(-120, -30, 240, 60, 12);
+    btnBg.fill();
+    btnBg.strokeColor = new Color(100, 180, 255, 255);
+    btnBg.lineWidth = 2;
+    btnBg.roundRect(-120, -30, 240, 60, 12);
+    btnBg.stroke();
+    btnNode.setPosition(0, -HH * 0.3, 0);
+    btnNode.setParent(this._startScreenNode);
+
+    // 开始按钮文字
+    const btnText = new Node('StartBtnText');
+    const btt = btnText.addComponent(UITransform);
+    btt.setContentSize(200, 40);
+    const btnLabel = btnText.addComponent(Label);
+    btnLabel.string = '开始游戏';
+    btnLabel.fontSize = 30;
+    btnLabel.color = Color.WHITE;
+    btnText.setPosition(0, 0, 0);
+    btnText.setParent(btnNode);
+
+    // 点击按钮或按空格开始
+    btnNode.on(Node.EventType.TOUCH_END, this._onStartGame, this);
+
+    // 闪烁按钮提示
+    tween(btnLabel)
+      .to(0.6, { color: new Color(255, 255, 255, 120) })
+      .to(0.6, { color: Color.WHITE })
+      .union()
+      .repeatForever()
+      .start();
+  }
+
+  private _onStartGame(): void {
+    if (this._gameStarted) return;
+    this._gameStarted = true;
+
+    // 隐藏开始界面
+    if (this._startScreenNode) {
+      this._startScreenNode.active = false;
+    }
+
+    // 启动游戏
+    if (this._gameManager) {
+      (this._gameManager as any)._gameStarted = true;
+    }
+
+    // 播放 BGM
+    AudioManager.instance?.playBGM();
+
+    console.log('游戏开始！');
+  }
+
+  private _loadHighScore(): number {
+    try {
+      const v = localStorage.getItem(HIGH_SCORE_KEY);
+      return v ? parseInt(v, 10) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private _saveHighScore(score: number): void {
+    try {
+      const prev = this._loadHighScore();
+      if (score > prev) {
+        localStorage.setItem(HIGH_SCORE_KEY, String(score));
+      }
+    } catch {
+      // localStorage 不可用时静默
+    }
   }
 
   // ==================== 暂停面板 ====================
 
   private _createPausePanel(): void {
     const root = this.node;
-    const HW = GAME_CONFIG.DESIGN_WIDTH / 2;
-    const HH = GAME_CONFIG.DESIGN_HEIGHT / 2;
+    const HW = this._screenW / 2;
+    const HH = this._screenH / 2;
 
     this._pauseNode = new Node('PausePanel');
     const pt = this._pauseNode.addComponent(UITransform);
-    pt.setContentSize(GAME_CONFIG.DESIGN_WIDTH, GAME_CONFIG.DESIGN_HEIGHT);
+    pt.setContentSize(this._screenW, this._screenH);
     this._pauseNode.setParent(root);
 
     // 半透明背景
     const pauseBg = this._pauseNode.addComponent(Graphics);
     pauseBg.fillColor = new Color(0, 0, 0, 170);
-    pauseBg.rect(-HW, -HH, GAME_CONFIG.DESIGN_WIDTH, GAME_CONFIG.DESIGN_HEIGHT);
+    pauseBg.rect(-HW, -HH, this._screenW, this._screenH);
     pauseBg.fill();
 
     // "游戏暂停" 标题
@@ -351,6 +502,12 @@ export class MainScene extends Component {
     // 游戏结束
     this._gameManager.node.on('game-over', this._onGameOver, this);
 
+    // 游戏胜利
+    this._gameManager.node.on('game-win', this._onGameWin, this);
+
+    // 返回主菜单
+    this._gameManager.node.on('return-to-menu', this._onReturnToMenu, this);
+
     // 暂停切换
     this._gameManager.node.on('pause-toggled', this._onPauseToggled, this);
 
@@ -366,18 +523,54 @@ export class MainScene extends Component {
 
   private _setupKeyboard(): void {
     input.on(Input.EventType.KEY_DOWN, (event) => {
-      if (event.keyCode === KeyCode.SPACE && this._gameEnded) {
-        this._restartGame();
+      if (event.keyCode === KeyCode.SPACE) {
+        if (!this._gameStarted) {
+          this._onStartGame();
+        } else if (this._gameEnded) {
+          this._restartGame();
+        }
       }
     }, this);
   }
 
   private _onGameOver(score: number): void {
     this._gameEnded = true;
+    this._saveHighScore(score);
     if (this._bossWarningNode) this._bossWarningNode.active = false;
     if (this._gameOverNode) this._gameOverNode.active = true;
     if (this._gameOverLabel) {
-      this._gameOverLabel.string = `游戏结束\n最终分数：${score}`;
+      this._gameOverLabel.string = `游戏结束\n最终分数：${score}\n按 ESC 返回主菜单`;
+      this._gameOverLabel.color = new Color(255, 80, 80, 255);
+    }
+  }
+
+  private _onGameWin(score: number): void {
+    this._gameEnded = true;
+    this._saveHighScore(score);
+    if (this._bossWarningNode) this._bossWarningNode.active = false;
+    if (this._gameOverNode) this._gameOverNode.active = true;
+    if (this._gameOverLabel) {
+      this._gameOverLabel.string = `🎉 游戏胜利 🎉\n最终分数：${score}\n按 ESC 返回主菜单`;
+      this._gameOverLabel.color = new Color(255, 215, 0, 255);
+    }
+  }
+
+  // 返回主菜单
+  private _onReturnToMenu(): void {
+    this._gameEnded = false;
+    this._gameStarted = false;
+    if (this._gameOverNode) this._gameOverNode.active = false;
+    if (this._pauseNode) this._pauseNode.active = false;
+    if (this._bossWarningNode) this._bossWarningNode.active = false;
+    if (this._startScreenNode) {
+      this._startScreenNode.active = true;
+      const hs = this._loadHighScore();
+      if (this._highScoreLabel) this._highScoreLabel.string = `最高分：${hs}`;
+    }
+    this._starField?.resetStars();
+    this._gameManager?.reset();
+    if (this._gameManager) {
+      (this._gameManager as any)._gameStarted = false;
     }
   }
 
@@ -489,9 +682,21 @@ export class MainScene extends Component {
 
   private _restartGame(): void {
     this._gameEnded = false;
+    this._gameStarted = false;
     if (this._gameOverNode) this._gameOverNode.active = false;
     if (this._pauseNode) this._pauseNode.active = false;
     if (this._bossWarningNode) this._bossWarningNode.active = false;
+    // 回到开始界面
+    if (this._startScreenNode) {
+      this._startScreenNode.active = true;
+      // 刷新最高分
+      const hs = this._loadHighScore();
+      if (this._highScoreLabel) this._highScoreLabel.string = `最高分：${hs}`;
+    }
+    this._starField?.resetStars();
     this._gameManager?.reset();
+    if (this._gameManager) {
+      (this._gameManager as any)._gameStarted = false;
+    }
   }
 }

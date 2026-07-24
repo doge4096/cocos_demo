@@ -2,7 +2,7 @@
 // 处理 Boss 移动、射击模式、血量、颜色渐变、死亡爆炸
 // 三种 Boss 各有不同的移动方式和弹幕模式
 
-import { _decorator, Component, Node, Graphics, Color, Sprite, SpriteFrame, ImageAsset, Texture2D, resources } from 'cc';
+import { _decorator, Component, Node, Graphics, Color, Sprite, SpriteFrame, ImageAsset, Texture2D, resources, tween, Vec3 } from 'cc';
 import { GAME_CONFIG } from './Config';
 import { BulletController, BulletMode } from './BulletController';
 import { ExplosionEffect } from './ExplosionEffect';
@@ -43,11 +43,10 @@ export class BossController extends Component {
 
   // ---- 私有状态 ----
   private _fireTimer: number = 0;
-  private _colorTime: number = 0;
   private _bodyGraphics: Graphics | null = null;
-  private _hpBarGraphics: Graphics | null = null;
+  private _hpBarNode: Node | null = null;       // 血条独立子节点
+  private _hpBarGfx: Graphics | null = null;     // 血条 Graphics 组件
   private _initialized: boolean = false;
-  private _flashTimer: number = 0;    // 受伤闪烁计时器
 
   // 移动边界（上半区）
   private _moveLeft: number = 0;
@@ -66,17 +65,22 @@ export class BossController extends Component {
     const halfW = GAME_CONFIG.BOSS_SIZE.width / 2;
     const halfH = GAME_CONFIG.BOSS_SIZE.height / 2;
 
-    // 移动边界：水平全屏，垂直限制在上半区
-    this._moveLeft = -GAME_CONFIG.DESIGN_WIDTH / 2 + halfW;
-    this._moveRight = GAME_CONFIG.DESIGN_WIDTH / 2 - halfW;
-    this._moveTop = GAME_CONFIG.BOSS_MOVE_TOP - halfH;
-    this._moveBottom = GAME_CONFIG.BOSS_MOVE_BOTTOM + halfH;
+    // 移动边界：水平全屏，垂直限制在上半区（适配屏幕尺寸）
+    const sw = GameManager.instance?.screenW ?? GAME_CONFIG.DESIGN_WIDTH;
+    const sh = GameManager.instance?.screenH ?? GAME_CONFIG.DESIGN_HEIGHT;
+    this._moveLeft = -sw / 2 + halfW;
+    this._moveRight = sw / 2 - halfW;
+    this._moveTop = sh * 0.39 - halfH;   // 与 spawn Y 一致
+    this._moveBottom = sh * 0.06 + halfH; // 屏幕 6% 处为下边界
+
+    // 速度缩放（适配屏幕高度）
+    const spdScale = GameManager.instance?.speedScale ?? 1;
 
     switch (id) {
       case BossId.BOSS_1:
         this.hp = GAME_CONFIG.BOSS1_HP;
         this.maxHp = GAME_CONFIG.BOSS1_HP;
-        this.speed = GAME_CONFIG.BOSS1_SPEED;
+        this.speed = GAME_CONFIG.BOSS1_SPEED * spdScale;
         this.fireInterval = GAME_CONFIG.BOSS1_FIRE_INTERVAL;
         this.moveDirX = 1;
         this.moveDirY = 0;
@@ -85,7 +89,7 @@ export class BossController extends Component {
       case BossId.BOSS_2:
         this.hp = GAME_CONFIG.BOSS2_HP;
         this.maxHp = GAME_CONFIG.BOSS2_HP;
-        this.speed = GAME_CONFIG.BOSS2_SPEED;
+        this.speed = GAME_CONFIG.BOSS2_SPEED * spdScale;
         this.fireInterval = GAME_CONFIG.BOSS2_FIRE_INTERVAL;
         this.moveDirX = 1;
         this.moveDirY = 0;
@@ -94,7 +98,7 @@ export class BossController extends Component {
       case BossId.BOSS_3:
         this.hp = GAME_CONFIG.BOSS3_HP;
         this.maxHp = GAME_CONFIG.BOSS3_HP;
-        this.speed = GAME_CONFIG.BOSS3_SPEED;
+        this.speed = GAME_CONFIG.BOSS3_SPEED * spdScale;
         this.fireInterval = GAME_CONFIG.BOSS3_FIRE_INTERVAL;
         this.moveDirX = 1;
         this.moveDirY = 0.7;  // 斜向移动
@@ -110,17 +114,6 @@ export class BossController extends Component {
     if (!this._initialized) return;
     if (GameManager.instance?.isPaused) return;
 
-    // 受伤闪烁计时
-    if (this._flashTimer > 0) {
-      this._flashTimer -= deltaTime;
-      if (this._flashTimer <= 0) {
-        this._drawBoss(); // 恢复原始颜色
-      }
-    }
-
-    // 颜色渐变特效
-    this._updateColorGradient(deltaTime);
-
     // 移动
     this._handleMovement(deltaTime);
 
@@ -131,7 +124,8 @@ export class BossController extends Component {
     this._updateHpBar();
 
     // 超出屏幕底部则销毁（兜底）
-    if (this.node.position.y < -GAME_CONFIG.DESIGN_HEIGHT / 2 - 100) {
+    const halfHBoss = GameManager.instance?.screenHalfH ?? GAME_CONFIG.DESIGN_HEIGHT / 2;
+    if (this.node.position.y < -halfHBoss - 100) {
       this.node.destroy();
     }
   }
@@ -227,6 +221,7 @@ export class BossController extends Component {
     const perRow = GAME_CONFIG.BOSS1_BULLET_PER_ROW;
     const spacing = GAME_CONFIG.BOSS1_PARALLEL_SPACING;
     const pos = this.node.position;
+    const spd = GAME_CONFIG.BOSS_BULLET_SPEED * (GameManager.instance?.speedScale ?? 1);
 
     // 多排子弹，水平均匀排列
     const totalWidth = (perRow - 1) * spacing;
@@ -239,7 +234,7 @@ export class BossController extends Component {
         const bulletNode = new Node('BossBullet');
         const bulletCtrl = bulletNode.addComponent(BulletController);
         bulletCtrl.init({
-          speed: GAME_CONFIG.BOSS_BULLET_SPEED,
+          speed: spd,
           direction: -1,
           color: GAME_CONFIG.BOSS_BULLET_COLOR,
           mode: BulletMode.STRAIGHT,
@@ -259,6 +254,7 @@ export class BossController extends Component {
     const angleDeg = GAME_CONFIG.BOSS2_FAN_ANGLE;
     const pos = this.node.position;
     const startY = pos.y - GAME_CONFIG.BOSS_SIZE.height / 2;
+    const spd = GAME_CONFIG.BOSS_BULLET_SPEED * (GameManager.instance?.speedScale ?? 1);
 
     const halfAngle = angleDeg / 2;
 
@@ -278,7 +274,8 @@ export class BossController extends Component {
       const bulletNode = new Node('BossBullet');
       const bulletCtrl = bulletNode.addComponent(BulletController);
       bulletCtrl.init({
-        speed: GAME_CONFIG.BOSS_BULLET_SPEED,
+        speed: spd,
+        direction: -1,
         color: GAME_CONFIG.BOSS_BULLET_COLOR,
         mode: BulletMode.ANGLE,
         dx: dx,
@@ -299,6 +296,7 @@ export class BossController extends Component {
     const scatterAngle = GAME_CONFIG.BOSS3_SCATTER_ANGLE;
     const pos = this.node.position;
     const startY = pos.y - GAME_CONFIG.BOSS_SIZE.height / 2;
+    const spd = GAME_CONFIG.BOSS_BULLET_SPEED * (GameManager.instance?.speedScale ?? 1);
 
     // 1) 平行子弹（水平排列，全部向下）
     const totalWidth = (parallelCount - 1) * 20;
@@ -308,7 +306,7 @@ export class BossController extends Component {
       const bulletNode = new Node('BossBullet');
       const bulletCtrl = bulletNode.addComponent(BulletController);
       bulletCtrl.init({
-        speed: GAME_CONFIG.BOSS_BULLET_SPEED,
+        speed: spd,
         direction: -1,
         color: GAME_CONFIG.BOSS_BULLET_COLOR,
         mode: BulletMode.STRAIGHT,
@@ -336,7 +334,8 @@ export class BossController extends Component {
       const bulletNode = new Node('BossBounceBullet');
       const bulletCtrl = bulletNode.addComponent(BulletController);
       bulletCtrl.init({
-        speed: GAME_CONFIG.BOSS_BULLET_SPEED * 0.8,
+        speed: spd * 0.8,
+        direction: -1,
         color: GAME_CONFIG.BOSS_BOUNCE_BULLET_COLOR,
         mode: BulletMode.BOUNCE,
         dx: dx,
@@ -436,64 +435,28 @@ export class BossController extends Component {
   }
 
   // 创建血条
+  // 创建独立血条子节点（不受 Sprite/Graphics 切换影响）
   private _createHpBar(): void {
-    // 血条绘制在 Boss 节点上的一个独立的 Graphics 子节点中
-    // 但为了简单，直接在 Boss 的 Graphics 上绘制（在 update 中刷新）
+    this._hpBarNode = new Node('HpBar');
+    this._hpBarNode.setParent(this.node);
+    this._hpBarGfx = this._hpBarNode.addComponent(Graphics);
   }
 
-  // 更新血条绘制
+  // 每帧刷新血条
   private _updateHpBar(): void {
-    if (!this._bodyGraphics) return;
-
-    const w = GAME_CONFIG.BOSS_SIZE.width / 2;
-    const h = GAME_CONFIG.BOSS_SIZE.height / 2;
-    const barWidth = w * 2;
-    const barHeight = 8;
-    const barY = h + 20; // 血条在 Boss 上方
-    const barX = -w;
-    const hpRatio = this.hp / this.maxHp;
-
-    // 保存当前的绘制状态（通过重新绘制整个 Boss 来实现）
-    // 简化方案：使用额外的 Graphics 组件
-    // 这里我们在 _bodyGraphics 上追加血条
-    // 注意：血条需要在机身绘制之后，在 update 中每帧刷新比较困难
-    // 采用独立血条节点方案
+    this._drawHpBarOverlay();
   }
 
   // ==================== 颜色渐变 ====================
 
-  private _updateColorGradient(deltaTime: number): void {
-    if (this._flashTimer > 0) return;
-    this._colorTime += deltaTime;
-
-    // 每 0.1 秒更新一次
-    if (Math.floor(this._colorTime * 10) === Math.floor((this._colorTime - deltaTime) * 10)) return;
-
-    const pulse = Math.sin(this._colorTime * 2) * 0.15;
-    let baseR: number, baseG: number, baseB: number;
-    switch (this.bossId) {
-      case BossId.BOSS_1: baseR = 0xcc; baseG = 0x44; baseB = 0xff; break;
-      case BossId.BOSS_2: baseR = 0xdd; baseG = 0x33; baseB = 0x88; break;
-      case BossId.BOSS_3: baseR = 0x44; baseG = 0x44; baseB = 0xff; break;
-    }
-    const r = Math.round(baseR + pulse * 60);
-    const g = Math.round(baseG + pulse * 30);
-    const b = Math.round(baseB - pulse * 40);
-
-    // 如果有 Sprite，用 tint；否则用 Graphics 重绘
-    const sprite = this.node.getComponent(Sprite);
-    if (sprite && sprite.spriteFrame) {
-      sprite.color = new Color(r, g, b, 255);
-      // 血条仍需 Graphics 绘制
-      if (this._bodyGraphics) {
-        this._bodyGraphics.clear();
-        this._drawHpBarOverlay();
-      }
-    } else if (this._bodyGraphics) {
+  // 每帧刷新血条（不再有色块闪烁）
+  private _drawBossFrame(): void {
+    // Graphics 模式：保持原始颜色绘制
+    if (this._bodyGraphics) {
       this._bodyGraphics.clear();
-      this._redrawWithColor(r, g, b);
-      this._drawHpBarOverlay();
+      this._drawBossFallback();
     }
+    this._drawHpBarOverlay();
   }
 
   // 用指定颜色重绘 Boss
@@ -554,70 +517,65 @@ export class BossController extends Component {
   }
 
   // 在 Boss 上方绘制血条
+  // 在独立子节点上绘制血条
   private _drawHpBarOverlay(): void {
-    if (!this._bodyGraphics) return;
+    if (!this._hpBarGfx) return;
+    this._hpBarGfx.clear();
 
-    const w = GAME_CONFIG.BOSS_SIZE.width / 2;
-    const h = GAME_CONFIG.BOSS_SIZE.height / 2;
-    const barW = w * 2;
+    const barW = GAME_CONFIG.BOSS_SIZE.width;
     const barH = 8;
-    const barY = h + 20;
-    const barX = -w;
+    const barX = -barW / 2;
+    const barY = GAME_CONFIG.BOSS_SIZE.height / 2 + 20;
     const hpRatio = Math.max(0, this.hp / this.maxHp);
 
     // 血条背景（深灰）
-    this._bodyGraphics.fillColor = new Color(40, 40, 40, 200);
-    this._bodyGraphics.rect(barX, barY, barW, barH);
-    this._bodyGraphics.fill();
+    this._hpBarGfx.fillColor = new Color(40, 40, 40, 200);
+    this._hpBarGfx.rect(barX, barY, barW, barH);
+    this._hpBarGfx.fill();
 
-    // 血条填充（绿→黄→红，按血量比例）
+    // 血条填充（绿→黄→红）
     let fillR: number, fillG: number, fillB: number;
     if (hpRatio > 0.5) {
-      // 绿到黄
       const t = (1 - hpRatio) * 2;
       fillR = Math.round(lerp(0, 255, t));
       fillG = 255;
       fillB = 0;
     } else {
-      // 黄到红
       const t = (0.5 - hpRatio) * 2;
       fillR = 255;
       fillG = Math.round(lerp(255, 0, t));
       fillB = 0;
     }
 
-    this._bodyGraphics.fillColor = new Color(fillR, fillG, fillB, 220);
-    this._bodyGraphics.rect(barX, barY, barW * hpRatio, barH);
-    this._bodyGraphics.fill();
+    this._hpBarGfx.fillColor = new Color(fillR, fillG, fillB, 220);
+    this._hpBarGfx.rect(barX, barY, barW * hpRatio, barH);
+    this._hpBarGfx.fill();
 
     // 血条边框
-    this._bodyGraphics.strokeColor = new Color(180, 180, 180, 200);
-    this._bodyGraphics.lineWidth = 1;
-    this._bodyGraphics.rect(barX, barY, barW, barH);
-    this._bodyGraphics.stroke();
+    this._hpBarGfx.strokeColor = new Color(180, 180, 180, 200);
+    this._hpBarGfx.lineWidth = 1;
+    this._hpBarGfx.rect(barX, barY, barW, barH);
+    this._hpBarGfx.stroke();
   }
 
   // ==================== 受伤闪烁 ====================
 
+  // 受击动画：上下震动一次
+  // 调整幅度改 AMP，调整速度改 0.04
   private _flashEffect(): void {
-    this._flashTimer = 0.1;
-
-    // Sprite 模式 → tint 白色；Graphics 模式 → 白色重绘
-    const sprite = this.node.getComponent(Sprite);
-    if (sprite && sprite.spriteFrame) {
-      sprite.color = new Color(255, 255, 255, 255);
-    } else if (this._bodyGraphics) {
-      this._bodyGraphics.clear();
-      this._redrawWithColor(255, 255, 255);
-      this._drawHpBarOverlay();
-    }
+    const p = this.node.position;
+    const AMP = 5; // 震动幅度（像素）
+    tween(this.node)
+      .to(0.04, { position: new Vec3(p.x, p.y + AMP, 0) })
+      .to(0.04, { position: new Vec3(p.x, p.y, 0) })
+      .start();
   }
 
   // ==================== 死亡 ====================
 
   private _onDeath(): void {
     // Boss 爆炸音效
-    AudioManager.instance?.playSFX('boss_explosion', 0.8);
+    AudioManager.instance?.playSFX('boss_explosion', GAME_CONFIG.SFX_BOSS_EXPLOSION_VOLUME);
 
     // 创建爆炸特效
     const pos = this.node.position.clone();

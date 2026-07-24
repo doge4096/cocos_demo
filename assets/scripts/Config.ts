@@ -60,7 +60,7 @@ export const GAME_CONFIG = {
   PHASE2_BULLET_SPEED: 150,                    // 子弹速度较慢
   PHASE2_BULLET_COUNT: 3,                      // 扇形子弹数量
   PHASE2_FAN_ANGLE: 40,                        // 扇形角度（度）
-  PHASE2_FIRE_INTERVAL: 1.5,                   // 射击间隔
+  PHASE2_FIRE_INTERVAL: 3.0,                   // 射击间隔
 
   // ==================== 阶段3 敌机配置（Boss2 死亡后）====================
   PHASE3_ENEMY_HP: 1,                          // 小型敌机血量
@@ -91,14 +91,14 @@ export const GAME_CONFIG = {
   BOSS1_PARALLEL_SPACING: 30,                  // 排间距
 
   // Boss 2 配置
-  BOSS2_HP: 50,
+  BOSS2_HP: 75,                                 // 50 +50% = 75
   BOSS2_SPEED: 45,
   BOSS2_FIRE_INTERVAL: 1.8,                    // 射击间隔（秒）
   BOSS2_BULLET_COUNT: 7,                       // 扇形子弹数量
   BOSS2_FAN_ANGLE: 60,                         // 扇形角度（度）
 
   // Boss 3 配置
-  BOSS3_HP: 80,
+  BOSS3_HP: 160,                                // 80 +100% = 160
   BOSS3_SPEED: 55,
   BOSS3_FIRE_INTERVAL: 1.5,                    // 射击间隔（秒）
   BOSS3_PARALLEL_COUNT: 5,                     // 平行子弹数
@@ -121,7 +121,7 @@ export const GAME_CONFIG = {
   // 红色道具 —— 增大子弹 + 增加威力
   RED_POWERUP_COLOR: '#ff5555',                // 红色道具颜色
   RED_POWERUP_MAX_STACKS: 2,                    // 最多叠加 2 次
-  RED_POWERUP_SIZE_INCREASE: 0.5,               // 每次增加 50% 子弹尺寸
+  RED_POWERUP_SIZE_INCREASE: 0.8,               // 每次增加 80% 子弹尺寸
   RED_POWERUP_DAMAGE_INCREASE: 1,               // 每次增加 1 点威力
 
   // 爱心道具 —— 回复血量
@@ -138,4 +138,25 @@ export const GAME_CONFIG = {
   EXPLOSION_PARTICLE_SPEED_MAX: 300,            // 粒子最大速度
   EXPLOSION_COLOR_START: '#ff8800',             // 粒子起始颜色（橙）
   EXPLOSION_COLOR_END: '#ffdd00',               // 粒子结束颜色（黄）
+
+  // ==================== 音频配置 ====================
+  BGM_PATH: 'sounds/bgm',                       // 背景音乐路径（assets/resources/sounds/bgm.mp3）
+  BGM_VOLUME: 0.14,                              // 背景音乐音量（0~1）
+  BOSS_BGM_PATH: 'sounds/boss_bgm',             // Boss 战背景音乐（assets/resources/sounds/boss_bgm.mp3）
+  BOSS_BGM_VOLUME: 0.14,                         // Boss 战背景音乐音量（0~1）
+  SFX_VOLUME: 0.5,                              // 音效默认音量（0~1）
+  SFX_SHOOT_VOLUME: 0.05,                       // 射击音效音量
+  SFX_EXPLOSION_VOLUME: 0.3,                    // 普通爆炸音效音量
+  SFX_BOSS_EXPLOSION_VOLUME: 0.9,               // Boss 爆炸音效音量
+  SFX_WIN_VOLUME: 0.7,                          // 胜利音效音量
+  SFX_LOSE_VOLUME: 0.7,                         // 失败音效音量
+  SFX_PLAYER_HURT_VOLUME: 0.6,                  // 玩家受伤音效音量
+  SFX_POWERUP_VOLUME: 0.9,                       // 拾取道具音效音量
+  SFX_HEAL_VOLUME: 0.9,                          // 回血音效音量
+
+  // ==================== 敌机阶段生成配置 ====================
+  // 阶段2（Boss1死亡后）：敌机生成间隔倍率（>1=降低频率）
+  PHASE2_SPAWN_MULTIPLIER: 1.5,                 // 阶段2 生成间隔倍率
+  // 阶段3（Boss2死亡后）：敌机生成间隔倍率
+  PHASE3_SPAWN_MULTIPLIER: 2.0,                 // 阶段3 生成间隔倍率
 };

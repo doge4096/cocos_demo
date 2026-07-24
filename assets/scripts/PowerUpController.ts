@@ -34,6 +34,8 @@ export class PowerUpController extends Component {
   // 初始化道具
   init(type: PowerUpType): void {
     this.powerUpType = type;
+    // 速度适配屏幕高度
+    this.fallSpeed = GAME_CONFIG.POWERUP_FALL_SPEED * (GameManager.instance?.speedScale ?? 1);
     this._drawPowerUp();
     this._initialized = true;
   }
@@ -49,7 +51,8 @@ export class PowerUpController extends Component {
     this.node.setPosition(pos);
 
     // 超出屏幕底部则销毁
-    if (pos.y < -GAME_CONFIG.DESIGN_HEIGHT / 2 - GAME_CONFIG.POWERUP_SIZE.height) {
+    const halfH = GameManager.instance?.screenHalfH ?? GAME_CONFIG.DESIGN_HEIGHT / 2;
+    if (pos.y < -halfH - GAME_CONFIG.POWERUP_SIZE.height) {
       this.node.destroy();
       return;
     }
