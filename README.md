@@ -6,6 +6,8 @@
 
 ![演示动画](assets/preview/演示.gif)
 
+▶ [下载完整演示视频](assets/preview/演示.mp4)
+
 | 标题界面 | 游戏画面 |
 |---------|---------|
 | ![标题界面](assets/preview/标题界面.png) | ![游戏画面](assets/preview/游戏画面.png) |
