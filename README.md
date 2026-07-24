@@ -4,7 +4,7 @@
 
 ## 🎬 演示
 
-![演示](assets/preview/演示.mp4)
+<video src="assets/preview/演示.mp4" controls width="100%"></video>
 
 | 标题界面 | 游戏画面 |
 |---------|---------|
